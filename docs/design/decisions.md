@@ -876,3 +876,22 @@ workflows in Portal reduces maintenance while preserving scriptable diagnostics.
   carry its own terminal packages transitively; Siclaw does not expose that UI.
 - Builds clear `dist/` before compiling, so removed terminal modules cannot leak
   into packages built in an existing checkout.
+
+
+## ADR-021: Retain Repository Identity in Single-Library Read Paths
+
+**Date**: 2026-09-24
+
+**Decision**: Gateway-managed AgentBoxes use the existing
+`repos/<slug>--<repo-id-hash>/` layout for one library as well as several.
+
+**Reason**: Flattening a single library drops its immutable identity from ordinary
+Read audit. Current Agent bindings are not historical evidence. A stable path
+preserves attribution without a new per-read telemetry hook or database schema.
+
+**Consequences**: The root catalog now links to a library index even for one
+library. Citation manifests, label search and verified routes retain that root.
+An updated AgentBox and fresh sync are required; old audit is not rewritten.
+No flat compatibility alias is created because it could silently redirect a
+remembered path after rebinding. Legacy CLI snapshots remain a separate flow.
+See [rollout and verification](2026-09-24-knowledge-stable-audit-paths.md).

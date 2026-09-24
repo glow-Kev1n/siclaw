@@ -32,7 +32,7 @@ export class KnowledgeResolver {
     return this.labels.search(query, topK, opts);
   }
 
-  /** Libraries of the mount with their dominant labels; one root "" entry for a single library. */
+  /** Libraries of the mount with their dominant labels; a root "" entry only for a legacy flat mount. */
   libraries(): KnowledgeLibrarySummary[] {
     if (this.closed) return [];
     return this.labels.listLibraries();

@@ -51,7 +51,7 @@ export interface KnowledgePageCandidate {
   labels: KnowledgeLabel[];
   matchedLabels: MatchedKnowledgeLabel[];
   routeProof: KnowledgeRouteProof;
-  /** Library root this page belongs to; "" on a single-library mount. */
+  /** Library root this page belongs to; "" on a legacy flat mount. */
   library: string;
 }
 

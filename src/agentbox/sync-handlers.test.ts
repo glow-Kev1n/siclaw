@@ -18,6 +18,11 @@ import {
   readBoxSyncStatus,
   skillsHandler,
 } from "./sync-handlers.js";
+import { createKnowledgeCitationSupport } from "../core/knowledge-citation-tool.js";
+import { KnowledgeLabelIndex } from "../knowledge/labels.js";
+import { KnowledgeResolver } from "../knowledge/resolver.js";
+import { createKnowledgeSearchTool } from "../tools/query/knowledge-search.js";
+import { buildKnowledgeWikiCatalog } from "../memory/overview-generator.js";
 import { knowledgeRepoDirName } from "../shared/knowledge-package.js";
 import type { GatewaySyncClientLike } from "../shared/gateway-sync.js";
 import { CredentialBroker } from "./credential-broker.js";
@@ -1239,7 +1244,7 @@ describe("createKnowledgeHandler per-box client", () => {
   });
 });
 
-describe("knowledgeHandler multi-repo identity", () => {
+describe("knowledgeHandler stable repo identity", () => {
   let knowledgeTmpDir: string;
 
   function packageBase64(title: string): string {
@@ -1262,6 +1267,62 @@ describe("knowledgeHandler multi-repo identity", () => {
 
   afterEach(() => {
     fs.rmSync(knowledgeTmpDir, { recursive: true, force: true });
+  });
+
+  it("keeps page paths stable across single/multiple mounts and rebinding, removing legacy flat files", async () => {
+    const a = { id: "repo-a", name: "A", version: 1, sizeBytes: 10, dataBase64: packageBase64("a") };
+    const b = { id: "repo-b", name: "B", version: 1, sizeBytes: 10, dataBase64: packageBase64("b") };
+    const aIndex = path.join(knowledgeTmpDir, "repos", knowledgeRepoDirName(a.name, a.id), "index.md");
+    const bIndex = path.join(knowledgeTmpDir, "repos", knowledgeRepoDirName(b.name, b.id), "index.md");
+    fs.writeFileSync(path.join(knowledgeTmpDir, "legacy.md"), "old flat page");
+    for (const repos of [[a], [a, b], [a]]) {
+      await knowledgeHandler.materialize({ version: "v1", repos });
+      expect(fs.readFileSync(aIndex, "utf8")).toBe("# a\n");
+      expect(fs.existsSync(bIndex)).toBe(repos.length === 2);
+      expect(fs.existsSync(path.join(knowledgeTmpDir, "legacy.md"))).toBe(false);
+      expect(fs.readFileSync(path.join(knowledgeTmpDir, "index.md"), "utf8")).toContain(`[[repos/${knowledgeRepoDirName(a.name, a.id)}/index]]`);
+    }
+    await knowledgeHandler.materialize({ version: "v1", repos: [b] });
+    expect(fs.existsSync(aIndex)).toBe(false);
+    expect(fs.readFileSync(bIndex, "utf8")).toBe("# b\n");
+    // A failed replacement preserves the previous materialized library.
+    await expect(knowledgeHandler.materialize({ version: "v1", repos: [{ ...a, sha256: "wrong" }] })).rejects.toThrow("Checksum mismatch");
+    expect(fs.readFileSync(bIndex, "utf8")).toBe("# b\n");
+  });
+
+  it("routes, searches and cites a single library using its materialized stable root", async () => {
+    const sourceDir = fs.mkdtempSync(path.join(os.tmpdir(), "single-kb-source-"));
+    const archive = path.join(sourceDir, "bundle.tar.gz");
+    const root = `repos/${knowledgeRepoDirName("Guide", "repo-a")}`;
+    let resolver: KnowledgeResolver | undefined;
+    try {
+      fs.mkdirSync(path.join(sourceDir, "topics"));
+      fs.writeFileSync(path.join(sourceDir, "index.md"), "# Guide\n\n- [Reset](topics/reset.md)\n");
+      fs.writeFileSync(path.join(sourceDir, "topics/reset.md"), "---\ntype: procedure\ntitle: Device reset\nlabels:\n  - facet: task\n    value: Reset\nsources:\n  - resource: raw/reset.md\n---\n# Reset\nFollow the reset procedure.\n");
+      execFileSync("tar", ["-czf", archive, "-C", sourceDir, "index.md", "topics"], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
+      await knowledgeHandler.materialize({ version: "v1", repos: [{ id: "repo-a", name: "Guide", version: 1, sizeBytes: 10,
+        dataBase64: fs.readFileSync(archive).toString("base64"),
+        citationSources: [{ resource: "reset.md", title: "Reset", url: "https://example.com/reset" }],
+      }] });
+      const catalog = buildKnowledgeWikiCatalog(knowledgeTmpDir);
+      expect(catalog).toContain("One library is mounted");
+      expect(catalog).toContain(`[[${root}/index]]`);
+      resolver = new KnowledgeResolver(new KnowledgeLabelIndex(knowledgeTmpDir));
+      await resolver.sync();
+      const search = await createKnowledgeSearchTool(resolver).execute("search", { query: "Reset" });
+      const payload = JSON.parse(search.content[0].text as string);
+      expect(payload.results.map((r: { file: string }) => r.file)).toEqual([`${root}/topics/reset.md`]);
+      const events: Record<string, unknown>[] = [];
+      const support = createKnowledgeCitationSupport({ knowledgeDir: knowledgeTmpDir, turnRef: { current: 1 }, sessionEventEmitter: e => events.push(e) });
+      const page = path.join(knowledgeTmpDir, root, "topics/reset.md");
+      support.noteRead(page, fs.readFileSync(page, "utf8"), support.captureMount());
+      const cited = await support.tool.execute("cite", { pages: [{ path: page, claim: "Follow the reset procedure." }] } as never);
+      expect(cited.details).toEqual({ cited: 1 });
+      expect(events[0]).toMatchObject({ sources: [{ repoId: "repo-a", page: `${root}/topics/reset.md` }] });
+    } finally {
+      resolver?.close();
+      fs.rmSync(sourceDir, { recursive: true, force: true });
+    }
   });
 
   it("uses stable repo identity so two CJK-only names never collide and index links match", async () => {

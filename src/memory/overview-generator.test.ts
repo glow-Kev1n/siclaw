@@ -371,6 +371,19 @@ describe("buildKnowledgeWikiCatalog", () => {
     expect(out).toContain("- [Page 199]");
   });
 
+  it("lifts verified routes with stable paths for a single nested library", () => {
+    const root = "repos/guide--0123456789ab";
+    fs.mkdirSync(path.join(knowledgeDir, root), { recursive: true });
+    fs.writeFileSync(path.join(knowledgeDir, "index.md"), `# Knowledge Index\n- [[${root}/index]] - Guide v1\n`);
+    fs.writeFileSync(path.join(knowledgeDir, root, "index.md"), "# Guide\n<!-- verified-routes:begin -->\n- [Reset](reset.md)\n<!-- verified-routes:end -->\n");
+    fs.writeFileSync(path.join(knowledgeDir, root, "reset.md"), "# Reset");
+    writeManifest([{ root, verifiedRoutes: true }]);
+    const out = buildKnowledgeWikiCatalog(knowledgeDir);
+    expect(out).toContain("One library is mounted");
+    expect(out).toContain("## Verified Fast Routes");
+    expect(out).toContain(path.join(knowledgeDir, root, "reset.md"));
+  });
+
   it("tells the agent to choose a library first only when several libraries are mounted", () => {
     fs.writeFileSync(
       path.join(knowledgeDir, "index.md"),

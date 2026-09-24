@@ -4,8 +4,8 @@ import path from "node:path";
 /**
  * Library (multi-repository) awareness for one mounted knowledge directory.
  *
- * A mount holds either ONE library (its own `index.md` is the root catalog) or
- * SEVERAL, each unpacked under its own root with the root `index.md` listing one
+ * Gateway mounts hold one or more libraries, each unpacked under its own
+ * stable root, with the root `index.md` listing one
  * line per library (`sync-handlers.ts` writes `- [[<root>/index]] - <name> v<n>
  * — <domain>`). Nothing here introduces a new data format: library roots come
  * from the materializer's `.citation-manifest.json` (authoritative, no hardcoded
@@ -17,7 +17,7 @@ import path from "node:path";
  * materializer before they reach disk.
  */
 export interface KnowledgeLibraryInfo {
-  /** Library root relative to the knowledge dir, "" for the single-library mount. */
+  /** Library root relative to the knowledge dir, "" for a legacy flat mount. */
   root: string;
   /** Display name from the root catalog line, or the root directory name. */
   name: string;
@@ -79,9 +79,8 @@ export function parseRootCatalogLibraries(rootIndex: string): Map<string, Omit<K
 }
 
 /**
- * Discover the libraries of a mount. Returns a single entry with root "" for a
- * single-library mount (including legacy flat mounts without a manifest),
- * so callers can treat "one library" and "no library dimension" identically.
+ * Discover the libraries of a mount. A single library may have a stable root.
+ * Legacy flat mounts without a manifest still return one entry with root "".
  */
 export function discoverKnowledgeLibraries(knowledgeDir: string): KnowledgeLibraryInfo[] {
   let rootIndex = "";
